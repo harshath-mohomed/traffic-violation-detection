@@ -1,0 +1,49 @@
+# Traffic Light Violation Detection (CPU-only prototype)
+
+Detects vehicles that cross a stop line while the signal is red, saves a short evidence clip, and keeps a tamper-evident audit log. Runs on CPU with ONNX Runtime. No PyTorch on your PC.
+
+Prototype only. Use public or staged video. Do not record real people or plates without permission. See the design and privacy document before any real deployment.
+
+## Setup
+
+    pip install -r requirements.txt
+
+## Get the model (once, in Google Colab, which has PyTorch)
+
+    !pip install ultralytics
+    from ultralytics import YOLO
+    YOLO("yolov8n.pt").export(format="onnx", imgsz=416, simplify=True)
+
+Download `yolov8n.onnx` into this folder.
+
+## Try it without a model first
+
+    python tools/make_demo_video.py demo.mp4
+    python run.py --source demo.mp4 --detector motion --cycle 4,4 --line 0,300,640,300 --headless
+
+Expected: 1 violation (the car crossing at about 3 s, while the signal is red).
+
+## Run with YOLOv8n
+
+    python run.py --source traffic.mp4 --model yolov8n.onnx --cycle 10,10
+    python run.py --source 0 --model yolov8n.onnx        # laptop camera
+
+With no `--line`, click two points on the first frame, then press Enter. Draw the line left to right. Traffic moving down the screen is checked by default; add `--flip` for traffic moving up. With no `--cycle`, press space to toggle red and green.
+
+## Output (in `output/`)
+
+- `evidence/*.mp4` and `*.jpg`: 3 seconds before and 2 seconds after each violation. Nothing else is saved.
+- `audit.jsonl`: hash-chained log. Check it with `AuditLog.verify("output/audit.jsonl")`.
+- Evidence older than `--retention-hours` (default 72) is deleted at start-up.
+
+## Tests
+
+    pip install pytest
+    python -m pytest tests
+
+## Next steps
+
+1. Measure FPS and accuracy, then try OpenVINO, frame skipping and INT8.
+2. Blur people in saved clips.
+3. Plate detector plus RapidOCR, and a salted-hash watchlist with fake plates.
+4. Review screen where an officer confirms or rejects each violation.

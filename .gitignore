@@ -221,3 +221,15 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# models and outputs (large or sensitive)
+*.onnx
+output/
+demo.mp4
+*.mp4
+*.jpg
+__pycache__/
+.pytest_cache/
+.venv/
+venv/
+

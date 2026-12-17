@@ -35,6 +35,20 @@ With no `--line`, click two points on the first frame, then press Enter. Draw th
 - `--classes car,bus,bicycle` chooses which vehicle classes are checked (default: car, motorcycle, bus, truck; also: bicycle).
 - People are detected and pixelated in the display and in every saved clip, before anything is written to disk. `--no-blur` turns this off for debugging only. The whole person box is blurred, not just the face, and a person is kept blurred for 3 frames if the detector misses them. Detection can still miss people, so treat this as risk reduction, not a guarantee.
 
+## Speed options
+
+- `--backend openvino` runs the same ONNX model with Intel OpenVINO (`pip install openvino`). Add `--device GPU` to try the integrated graphics.
+- `--skip 2` runs the detector on every 2nd frame (boxes lag a little, and the red-light check runs only on fresh detections). Keep it at 2 or 3, because people can move out of their blur box between detections.
+- Benchmark on your own video and paste the table below:
+
+      python tools/benchmark.py --video traffic.mp4 --models yolov8n_320.onnx yolov8n.onnx yolov8n_640.onnx --backends ort openvino
+
+  Export one model per size in Colab (`imgsz=320`, `416`, `640`) and rename the files.
+
+## Benchmark results
+
+(paste your table here, with your CPU model)
+
 ## Output (in `output/`)
 
 - `evidence/*.mp4` and `*.jpg`: 3 seconds before and 2 seconds after each violation. Nothing else is saved.
@@ -43,11 +57,11 @@ With no `--line`, click two points on the first frame, then press Enter. Draw th
 
 ## Tests
 
-    pip install pytest
+    pip install -r requirements-dev.txt
     python -m pytest tests
 
 ## Next steps
 
-1. Measure FPS and accuracy, then try OpenVINO, frame skipping and INT8.
+1. Measure FPS and accuracy (see above), then try INT8 quantisation.
 2. Plate detector plus RapidOCR, and a salted-hash watchlist with fake plates.
 3. Review screen where an officer confirms or rejects each violation.

@@ -16,24 +16,46 @@ def select_ids(classes):
 
 
 class YoloOnnx:
-    """YOLOv8 ONNX model run with ONNX Runtime on CPU.
+    """YOLOv8 ONNX model on CPU, run with ONNX Runtime (backend="ort") or OpenVINO
+    (backend="openvino", device "CPU" or "GPU" for the Intel integrated graphics).
     Returns the requested vehicle classes plus people (label "person"), which are only
     used for privacy blurring and never tracked."""
 
-    def __init__(self, path, size=416, conf=0.4, iou=0.5, threads=4, classes=DEFAULT_CLASSES):
-        import onnxruntime as ort
+    def __init__(self, path, size=416, conf=0.4, iou=0.5, threads=4, classes=DEFAULT_CLASSES,
+                 backend="ort", device="CPU"):
+        self.backend = backend
+        if backend == "ort":
+            import onnxruntime as ort
 
-        so = ort.SessionOptions()
-        so.intra_op_num_threads = threads
-        so.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
-        self.sess = ort.InferenceSession(path, so, providers=["CPUExecutionProvider"])
-        inp = self.sess.get_inputs()[0]
-        self.name = inp.name
-        h, w = inp.shape[2], inp.shape[3]
+            so = ort.SessionOptions()
+            so.intra_op_num_threads = threads
+            so.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+            self.sess = ort.InferenceSession(path, so, providers=["CPUExecutionProvider"])
+            inp = self.sess.get_inputs()[0]
+            self.name = inp.name
+            shp = inp.shape
+        elif backend == "openvino":
+            import openvino as ov
+
+            core = ov.Core()
+            model = core.read_model(path)
+            try:
+                shp = list(model.input(0).shape)
+            except Exception:  # dynamic shape
+                shp = [1, 3, None, None]
+            self.cm = core.compile_model(model, device, {"PERFORMANCE_HINT": "LATENCY"})
+        else:
+            raise ValueError("backend must be 'ort' or 'openvino'")
+        h, w = shp[2], shp[3]
         # static export -> use the model's size, dynamic export -> use --size
-        self.size = (w, h) if isinstance(h, int) and isinstance(w, int) else (size, size)
+        self.size = (int(w), int(h)) if isinstance(h, int) and isinstance(w, int) else (size, size)
         self.conf, self.iou = conf, iou
         self.ids = select_ids(classes)
+
+    def _infer(self, blob):
+        if self.backend == "ort":
+            return self.sess.run(None, {self.name: blob})[0]
+        return next(iter(self.cm(blob).values()))
 
     def _letterbox(self, img):
         h, w = img.shape[:2]
@@ -48,7 +70,7 @@ class YoloOnnx:
     def detect(self, frame):
         img, r, px, py = self._letterbox(frame)
         blob = cv2.dnn.blobFromImage(img, 1 / 255.0, swapRB=True)
-        out = self.sess.run(None, {self.name: blob})[0][0].T  # (N, 4 + classes)
+        out = self._infer(blob)[0].T  # (N, 4 + classes)
         scores = out[:, 4:]
         cls = scores.argmax(1)
         conf = scores.max(1)

@@ -28,6 +28,11 @@ def parse_args():
     p.add_argument("--detector", choices=["yolo", "motion"], default="yolo")
     p.add_argument("--model", default="yolov8n.onnx")
     p.add_argument("--size", type=int, default=416, help="input size for dynamic ONNX models")
+    p.add_argument("--backend", choices=["ort", "openvino"], default="ort",
+                   help="ort = ONNX Runtime, openvino = Intel OpenVINO (pip install openvino)")
+    p.add_argument("--device", default="CPU", help="OpenVINO device: CPU or GPU (integrated graphics)")
+    p.add_argument("--skip", type=int, default=1,
+                   help="run the detector every Nth frame (2 or 3 is faster; boxes lag, keep it small)")
     p.add_argument("--conf", type=float, default=0.4)
     p.add_argument("--line", help="stop line as x1,y1,x2,y2 (if missing, click it on the first frame)")
     p.add_argument("--classes", default=",".join(DEFAULT_CLASSES),
@@ -87,7 +92,8 @@ def main():
     else:
         a, b = pick_line(frame)
 
-    detector = (YoloOnnx(args.model, args.size, args.conf, classes=args.classes.split(",")) if args.detector == "yolo"
+    detector = (YoloOnnx(args.model, args.size, args.conf, classes=args.classes.split(","),
+                        backend=args.backend, device=args.device) if args.detector == "yolo"
                 else MotionDetector())
     tracker = IouTracker()
     rule = RedLightRule(a, b, args.flip)
@@ -101,15 +107,19 @@ def main():
     audit.log("start", source=args.source, detector=args.detector, purged_files=purged)
 
     recent_people = deque(maxlen=3)  # keep blurring a person for a few frames if the detector misses them
+    tracks = []
     frame_idx, fps_ema, violations = 0, 0.0, 0
     while ok:
         t0 = time.time()
         t = frame_idx / fps
         red = signal.is_red(t)
-        dets = detector.detect(frame)
-        recent_people.append([d[:4] for d in dets if d[5] == "person"])
-        tracks = tracker.update([d for d in dets if d[5] != "person"])
-        hits = rule.check(tracks, red)
+        if frame_idx % args.skip == 0:
+            dets = detector.detect(frame)
+            recent_people.append([d[:4] for d in dets if d[5] == "person"])
+            tracks = tracker.update([d for d in dets if d[5] != "person"])
+            hits = rule.check(tracks, red)
+        else:  # skipped frame: reuse the last boxes (the rule only runs on fresh detections)
+            hits = []
 
         vis = frame.copy()
         if not args.no_blur:

@@ -10,12 +10,14 @@ import argparse
 import os
 import sys
 import time
+from collections import deque
 
 import cv2
 
 from tvd.audit import AuditLog
-from tvd.detector import MotionDetector, YoloOnnx
+from tvd.detector import DEFAULT_CLASSES, MotionDetector, YoloOnnx
 from tvd.evidence import EvidenceRecorder
+from tvd.privacy import blur_regions
 from tvd.rules import MockSignal, RedLightRule
 from tvd.tracker import IouTracker
 
@@ -28,6 +30,9 @@ def parse_args():
     p.add_argument("--size", type=int, default=416, help="input size for dynamic ONNX models")
     p.add_argument("--conf", type=float, default=0.4)
     p.add_argument("--line", help="stop line as x1,y1,x2,y2 (if missing, click it on the first frame)")
+    p.add_argument("--classes", default=",".join(DEFAULT_CLASSES),
+                   help="vehicle classes to check, e.g. car,bus,bicycle (options: bicycle car motorcycle bus truck)")
+    p.add_argument("--no-blur", action="store_true", help="do NOT pixelate people (debugging only)")
     p.add_argument("--flip", action="store_true", help="check traffic moving UP the screen")
     p.add_argument("--cycle", help="mock signal red,green seconds, e.g. 8,8 (if missing: manual with space)")
     p.add_argument("--start-red", action="store_true")
@@ -82,7 +87,7 @@ def main():
     else:
         a, b = pick_line(frame)
 
-    detector = (YoloOnnx(args.model, args.size, args.conf) if args.detector == "yolo"
+    detector = (YoloOnnx(args.model, args.size, args.conf, classes=args.classes.split(",")) if args.detector == "yolo"
                 else MotionDetector())
     tracker = IouTracker()
     rule = RedLightRule(a, b, args.flip)
@@ -95,15 +100,20 @@ def main():
     purged = recorder.purge(args.retention_hours)
     audit.log("start", source=args.source, detector=args.detector, purged_files=purged)
 
+    recent_people = deque(maxlen=3)  # keep blurring a person for a few frames if the detector misses them
     frame_idx, fps_ema, violations = 0, 0.0, 0
     while ok:
         t0 = time.time()
         t = frame_idx / fps
         red = signal.is_red(t)
-        tracks = tracker.update(detector.detect(frame))
+        dets = detector.detect(frame)
+        recent_people.append([d[:4] for d in dets if d[5] == "person"])
+        tracks = tracker.update([d for d in dets if d[5] != "person"])
         hits = rule.check(tracks, red)
 
         vis = frame.copy()
+        if not args.no_blur:
+            blur_regions(vis, [b for boxes in recent_people for b in boxes])
         for tr in tracks:
             x1, y1, x2, y2 = map(int, tr.box)
             bad = tr.id in rule.flagged

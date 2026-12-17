@@ -2,14 +2,25 @@
 import cv2
 import numpy as np
 
-# COCO class ids we treat as vehicles
-VEHICLE_IDS = {2: "car", 3: "motorcycle", 5: "bus", 7: "truck"}
+# COCO class ids we can use
+ALL_CLASSES = {0: "person", 1: "bicycle", 2: "car", 3: "motorcycle", 5: "bus", 7: "truck"}
+DEFAULT_CLASSES = ("car", "motorcycle", "bus", "truck")
+
+
+def select_ids(classes):
+    """COCO ids for the requested vehicle classes, plus 'person' (needed for privacy blurring)."""
+    unknown = set(classes) - set(ALL_CLASSES.values())
+    if unknown:
+        raise ValueError(f"unknown class(es): {sorted(unknown)}; choose from {sorted(ALL_CLASSES.values())}")
+    return {i: n for i, n in ALL_CLASSES.items() if n in classes or n == "person"}
 
 
 class YoloOnnx:
-    """YOLOv8 ONNX model run with ONNX Runtime on CPU. Only vehicle classes are kept."""
+    """YOLOv8 ONNX model run with ONNX Runtime on CPU.
+    Returns the requested vehicle classes plus people (label "person"), which are only
+    used for privacy blurring and never tracked."""
 
-    def __init__(self, path, size=416, conf=0.4, iou=0.5, threads=4):
+    def __init__(self, path, size=416, conf=0.4, iou=0.5, threads=4, classes=DEFAULT_CLASSES):
         import onnxruntime as ort
 
         so = ort.SessionOptions()
@@ -22,6 +33,7 @@ class YoloOnnx:
         # static export -> use the model's size, dynamic export -> use --size
         self.size = (w, h) if isinstance(h, int) and isinstance(w, int) else (size, size)
         self.conf, self.iou = conf, iou
+        self.ids = select_ids(classes)
 
     def _letterbox(self, img):
         h, w = img.shape[:2]
@@ -40,7 +52,7 @@ class YoloOnnx:
         scores = out[:, 4:]
         cls = scores.argmax(1)
         conf = scores.max(1)
-        keep = np.isin(cls, list(VEHICLE_IDS)) & (conf > self.conf)
+        keep = np.isin(cls, list(self.ids)) & (conf > self.conf)
         if not keep.any():
             return []
         b, conf, cls = out[keep, :4], conf[keep], cls[keep]
@@ -51,7 +63,7 @@ class YoloOnnx:
         dets = []
         for i in np.array(idx).flatten():
             dets.append((float(x[i]), float(y[i]), float(x[i] + w[i]), float(y[i] + h[i]),
-                         float(conf[i]), VEHICLE_IDS[int(cls[i])]))
+                         float(conf[i]), self.ids[int(cls[i])]))
         return dets
 
 

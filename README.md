@@ -30,6 +30,11 @@ Expected: 1 violation (the car crossing at about 3 s, while the signal is red).
 
 With no `--line`, click two points on the first frame, then press Enter. Draw the line left to right. Traffic moving down the screen is checked by default; add `--flip` for traffic moving up. With no `--cycle`, press space to toggle red and green.
 
+## Options
+
+- `--classes car,bus,bicycle` chooses which vehicle classes are checked (default: car, motorcycle, bus, truck; also: bicycle).
+- People are detected and pixelated in the display and in every saved clip, before anything is written to disk. `--no-blur` turns this off for debugging only. The whole person box is blurred, not just the face, and a person is kept blurred for 3 frames if the detector misses them. Detection can still miss people, so treat this as risk reduction, not a guarantee.
+
 ## Output (in `output/`)
 
 - `evidence/*.mp4` and `*.jpg`: 3 seconds before and 2 seconds after each violation. Nothing else is saved.
@@ -44,6 +49,5 @@ With no `--line`, click two points on the first frame, then press Enter. Draw th
 ## Next steps
 
 1. Measure FPS and accuracy, then try OpenVINO, frame skipping and INT8.
-2. Blur people in saved clips.
-3. Plate detector plus RapidOCR, and a salted-hash watchlist with fake plates.
-4. Review screen where an officer confirms or rejects each violation.
+2. Plate detector plus RapidOCR, and a salted-hash watchlist with fake plates.
+3. Review screen where an officer confirms or rejects each violation.

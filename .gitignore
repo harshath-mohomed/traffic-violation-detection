@@ -232,4 +232,5 @@ __pycache__/
 .pytest_cache/
 .venv/
 venv/
-traffic.mp4
+
+videos/
